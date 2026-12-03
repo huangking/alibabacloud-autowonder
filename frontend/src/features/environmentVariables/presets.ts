@@ -1,10 +1,10 @@
 export interface QoderPatPreset {
-  key: 'qoder' | 'qodercn';
-  name: 'QODER_PERSONAL_ACCESS_TOKEN' | 'QODERCN_PERSONAL_ACCESS_TOKEN';
+  key: 'qoder' | 'qodercn' | 'deepseek';
+  name: 'QODER_PERSONAL_ACCESS_TOKEN' | 'QODERCN_PERSONAL_ACCESS_TOKEN' | 'DEEPSEEK_API_KEY';
   tokenUrl: string;
-  labelKey: 'presetQoderPat' | 'presetQoderCnPat';
-  hintKey: 'presetQoderPatHint' | 'presetQoderCnPatHint';
-  descriptionKey: 'patDescription' | 'patDescriptionCn';
+  labelKey: 'presetQoderPat' | 'presetQoderCnPat' | 'presetDeepSeekKey';
+  hintKey: 'presetQoderPatHint' | 'presetQoderCnPatHint' | 'presetDeepSeekKeyHint';
+  descriptionKey: 'patDescription' | 'patDescriptionCn' | 'deepseekKeyDescription';
 }
 
 export const QODER_PAT_PRESETS: readonly QoderPatPreset[] = [
@@ -23,5 +23,13 @@ export const QODER_PAT_PRESETS: readonly QoderPatPreset[] = [
     labelKey: 'presetQoderCnPat',
     hintKey: 'presetQoderCnPatHint',
     descriptionKey: 'patDescriptionCn',
+  },
+  {
+    key: 'deepseek',
+    name: 'DEEPSEEK_API_KEY',
+    tokenUrl: 'https://platform.deepseek.com/api_keys',
+    labelKey: 'presetDeepSeekKey',
+    hintKey: 'presetDeepSeekKeyHint',
+    descriptionKey: 'deepseekKeyDescription',
   },
 ];

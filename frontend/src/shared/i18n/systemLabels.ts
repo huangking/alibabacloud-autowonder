@@ -26,6 +26,7 @@ const SYSTEM_LABEL_TRANSLATIONS = {
   'statusTransition.cancel': 'systemLabels:statusTransition.cancel',
   'envPreset.qoder': 'systemLabels:envPreset.qoder',
   'envPreset.qodercn': 'systemLabels:envPreset.qodercn',
+  'envPreset.deepseek': 'systemLabels:envPreset.deepseek',
 } as const;
 
 export type SystemLabelKey = keyof typeof SYSTEM_LABEL_TRANSLATIONS;

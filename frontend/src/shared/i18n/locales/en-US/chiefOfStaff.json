@@ -50,6 +50,7 @@
   "provider": "Executor type",
   "qoder": "Qoder",
   "qoderCn": "Qoder China",
+  "deepseekHarness": "DeepSeek Harness (dsh)",
   "claude": "Claude Code",
   "codex": "Codex",
   "completeSetup": "Complete setup",

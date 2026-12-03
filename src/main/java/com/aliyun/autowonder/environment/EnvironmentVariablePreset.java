@@ -8,7 +8,8 @@ import com.aliyun.autowonder.common.i18n.SystemLabelKeys;
  */
 public enum EnvironmentVariablePreset {
     QODER("qoder", "QODER_PERSONAL_ACCESS_TOKEN", SystemLabelKeys.ENV_PRESET_QODER),
-    QODER_CN("qodercn", "QODERCN_PERSONAL_ACCESS_TOKEN", SystemLabelKeys.ENV_PRESET_QODER_CN);
+    QODER_CN("qodercn", "QODERCN_PERSONAL_ACCESS_TOKEN", SystemLabelKeys.ENV_PRESET_QODER_CN),
+    DEEPSEEK("deepseek", "DEEPSEEK_API_KEY", SystemLabelKeys.ENV_PRESET_DEEPSEEK);
 
     private final String key;
     private final String variableName;

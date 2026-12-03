@@ -42,6 +42,7 @@
     "clientLabel": "执行客户端",
     "clientQoder": "Qoder",
     "clientQoderCn": "Qoder 中国版",
+    "clientDeepSeekHarness": "DeepSeek Harness (dsh)",
     "osLabel": "执行器所在系统",
     "posix": "macOS / Linux",
     "windows": "Windows",

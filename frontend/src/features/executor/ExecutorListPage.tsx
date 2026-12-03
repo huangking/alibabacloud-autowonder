@@ -34,6 +34,7 @@ import { ApiError } from '@/shared/types/common';
 import type { ColumnsType } from 'antd/es/table';
 import {
   chooseQoderModel,
+  clientKindSupportsContextWindow,
   qoderOptionsForModel,
   qoderProviderForClientKind,
   resolveQoderModelOptions,
@@ -50,6 +51,7 @@ import './ExecutorListPage.css';
 const CLIENT_KINDS: { value: string; label: string; color: string; icon: ReactNode }[] = [
   { value: 'QODER_CN_CLI', label: 'Qoder CLI CN', color: 'var(--aw-accent-text)', icon: <AwStrokeIcon name="code" size={18} /> },
   { value: 'QODER_CLI', label: 'Qoder CLI', color: 'var(--aw-accent-text)', icon: <AwStrokeIcon name="code" size={18} /> },
+  { value: 'DEEPSEEK_HARNESS', label: i18n.t('executor:clientDeepSeekHarness'), color: '#2563eb', icon: <AwStrokeIcon name="code" size={18} /> },
   { value: 'CLAUDE_CODE', label: 'Claude Code', color: '#d4380d', icon: <RobotHeadIcon aria-hidden="true" /> },
   { value: 'CODEX_CLI', label: 'Codex CLI', color: '#13a8a8', icon: <CodeSandboxOutlined aria-hidden="true" /> },
   { value: 'CURSOR_CLI', label: 'Cursor CLI', color: 'var(--aw-text)', icon: <CodeSandboxOutlined aria-hidden="true" /> },
@@ -61,13 +63,17 @@ export function isQoderClientKind(kind?: string | null): boolean {
   return kind === 'QODER_CLI' || kind === 'QODER_CN_CLI';
 }
 
+export function isCreatableClientKind(kind?: string | null): boolean {
+  return isQoderClientKind(kind) || kind === 'DEEPSEEK_HARNESS';
+}
+
 // 0.8 及更早版本创建的执行器 client_kind 可为 NULL/空白（历史数据），这类执行器需要先补齐类型
 export function isClientKindMissing(kind?: string | null): boolean {
   return !kind || !kind.trim();
 }
 
-// 新建执行器仅开放 Qoder 系执行器，其余类型在列表中仍正常展示
-export const CREATABLE_CLIENT_KINDS = CLIENT_KINDS.filter((k) => isQoderClientKind(k.value));
+// 新建执行器开放 Qoder 系与 DeepSeek Harness 执行器，其余类型在列表中仍正常展示
+export const CREATABLE_CLIENT_KINDS = CLIENT_KINDS.filter((k) => isCreatableClientKind(k.value));
 
 const EXECUTORS_VIEW_STORAGE_KEY = 'autowonder.executors.view';
 const EXECUTORS_VIEW_OPTIONS = ['agent', 'squad'] as const;
@@ -438,22 +444,35 @@ export function ExecutorListPage() {
     enabled: createQoderProvider === 'qodercn' || startupQoderProvider === 'qodercn',
     retry: false,
   });
+  const dshCatalogQuery = useQuery({
+    queryKey: ['executor-model-catalog', 'dsh'],
+    queryFn: () => getExecutorModelCatalog('dsh'),
+    enabled: createQoderProvider === 'dsh' || startupQoderProvider === 'dsh',
+    retry: false,
+  });
   const qoderCatalogModels = qoderCatalogQuery.isError ? undefined : qoderCatalogQuery.data?.models;
   const qoderCnCatalogModels = qoderCnCatalogQuery.isError ? undefined : qoderCnCatalogQuery.data?.models;
+  const dshCatalogModels = dshCatalogQuery.isError ? undefined : dshCatalogQuery.data?.models;
   const createQoderModelOptions = useMemo(() => resolveQoderModelOptions(
     createQoderProvider === 'qoder'
       ? qoderCatalogModels
       : createQoderProvider === 'qodercn'
         ? qoderCnCatalogModels
-        : undefined,
-  ), [createQoderProvider, qoderCatalogModels, qoderCnCatalogModels, t]);
+        : createQoderProvider === 'dsh'
+          ? dshCatalogModels
+          : undefined,
+    createQoderProvider,
+  ), [createQoderProvider, qoderCatalogModels, qoderCnCatalogModels, dshCatalogModels, t]);
   const startupQoderModelOptions = useMemo(() => resolveQoderModelOptions(
     startupQoderProvider === 'qoder'
       ? qoderCatalogModels
       : startupQoderProvider === 'qodercn'
         ? qoderCnCatalogModels
-        : undefined,
-  ), [startupQoderProvider, qoderCatalogModels, qoderCnCatalogModels, t]);
+        : startupQoderProvider === 'dsh'
+          ? dshCatalogModels
+          : undefined,
+    startupQoderProvider,
+  ), [startupQoderProvider, qoderCatalogModels, qoderCnCatalogModels, dshCatalogModels, t]);
 
   // 创建弹窗的模型下拉依赖服务端目录，目录变化时把默认值补齐，保证提交的四个启动参数完整。
   useEffect(() => {
@@ -658,6 +677,8 @@ export function ExecutorListPage() {
 
   const executorEmptyText = selectedAgentId != null ? t('noExecutorsForAgent') : t('noExecutors');
 
+  const startupEffectiveKind = startupKindMissing ? startupFormClientKind : startupTarget?.clientKind;
+  const startupNeedsContextWindow = clientKindSupportsContextWindow(startupEffectiveKind);
   const startupConfigured = isLaunchConfigured(startupConfig);
   const startupDraftValues = startupFormValues && startupConfig && !startupKindMissing ? {
     memoryMode: startupFormValues.memoryMode,
@@ -665,7 +686,7 @@ export function ExecutorListPage() {
     ...(startupQoderProvider ? {
       model: startupFormValues.model,
       reasoningEffort: startupFormValues.reasoningEffort,
-      contextWindow: startupFormValues.contextWindow,
+      ...(startupNeedsContextWindow ? { contextWindow: startupFormValues.contextWindow } : {}),
     } : {}),
   } : null;
   const startupSavedValues = { ...startupConfig, maxConcurrentDispatches: startupConfig?.maxConcurrentDispatches ?? 5 };
@@ -675,7 +696,8 @@ export function ExecutorListPage() {
   const startupPreviewValid = !startupPreviewConfig || Boolean(startupPreviewConfig.memoryMode
     && Number.isInteger(startupPreviewConfig.maxConcurrentDispatches)
     && startupPreviewConfig.maxConcurrentDispatches! >= 1 && startupPreviewConfig.maxConcurrentDispatches! <= 10
-    && (!startupQoderProvider || (startupPreviewConfig.model && startupPreviewConfig.reasoningEffort && startupPreviewConfig.contextWindow)));
+    && (!startupQoderProvider || (startupPreviewConfig.model && startupPreviewConfig.reasoningEffort
+      && (!startupNeedsContextWindow || startupPreviewConfig.contextWindow))));
   const requestStartupCommand = (os: StartupOs) => startupPreviewConfig
     ? previewExecutorLaunchCommand(startupTarget!.id, { os, config: startupPreviewConfig })
     : buildExecutorLaunchCommand(startupTarget!.id, { os });
@@ -846,13 +868,13 @@ export function ExecutorListPage() {
     setStartupConfig(config);
     if (!fillForm) return config;
     if (!isLaunchConfigured(config)) return config;
-    if (isQoderClientKind(record.clientKind)) {
+    if (qoderProviderForClientKind(record.clientKind)) {
       startupForm.setFieldsValue({
         memoryMode: config.memoryMode ?? 'platform',
         maxConcurrentDispatches: config.maxConcurrentDispatches ?? 5,
         model: config.model ?? undefined,
         reasoningEffort: config.reasoningEffort ?? undefined,
-        contextWindow: config.contextWindow ?? undefined,
+        ...(clientKindSupportsContextWindow(record.clientKind) ? { contextWindow: config.contextWindow ?? undefined } : {}),
       });
       setStartupModelInvalid(!config.model);
     } else {
@@ -898,17 +920,18 @@ export function ExecutorListPage() {
     const kindMissing = isClientKindMissing(record.clientKind);
     // 缺类型执行器按表单补选的类型决定模型参数是否提交；正常执行器沿用记录里的类型
     const effectiveKind = kindMissing ? values.clientKind : record.clientKind;
-    const isQoder = isQoderClientKind(effectiveKind);
+    const hasModelConfig = Boolean(qoderProviderForClientKind(effectiveKind));
+    const hasContextWindow = clientKindSupportsContextWindow(effectiveKind);
     setStartupSaving(true);
     try {
       const saved = await updateExecutorLaunchConfig(record.id, {
         ...(kindMissing ? { clientKind: values.clientKind } : {}),
         memoryMode: values.memoryMode,
         maxConcurrentDispatches: values.maxConcurrentDispatches,
-        ...(isQoder ? {
+        ...(hasModelConfig ? {
           model: values.model,
           reasoningEffort: values.reasoningEffort,
-          contextWindow: values.contextWindow,
+          ...(hasContextWindow ? { contextWindow: values.contextWindow } : {}),
         } : {}),
         version,
       });
@@ -1365,9 +1388,9 @@ export function ExecutorListPage() {
               ]} />
             </Form.Item>
           </div>
-          {isQoderClientKind(clientKind) && (
+          {Boolean(createQoderProvider) && (
             <div className="executor-form-row">
-              <Form.Item label={t('qoderModel')} name="model" rules={[{ required: true, message: t('selectModel') }]}>
+              <Form.Item label={isQoderClientKind(clientKind) ? t('qoderModel') : t('harnessModel')} name="model" rules={[{ required: true, message: t('selectModel') }]}>
                 <Select options={createQoderModelOptions} onChange={(model) => {
                   form.setFieldsValue(resolveQoderLaunchOptions(model, form.getFieldsValue()));
                 }} />
@@ -1375,9 +1398,11 @@ export function ExecutorListPage() {
               <Form.Item label={t('reasoning')} name="reasoningEffort" rules={[{ required: true, message: t('required') }]}>
                 <Select options={qoderModelOptions.reasoningEfforts} />
               </Form.Item>
-              <Form.Item label={t('context')} name="contextWindow" rules={[{ required: true, message: t('required') }]}>
-                <Select options={qoderModelOptions.contextWindows} />
-              </Form.Item>
+              {clientKindSupportsContextWindow(clientKind) && (
+                <Form.Item label={t('context')} name="contextWindow" rules={[{ required: true, message: t('required') }]}>
+                  <Select options={qoderModelOptions.contextWindows} />
+                </Form.Item>
+              )}
             </div>
           )}
         </Form>
@@ -1455,7 +1480,7 @@ export function ExecutorListPage() {
           </div>
           {Boolean(startupQoderProvider) && (
             <div className="executor-form-row">
-              <Form.Item label={t('qoderModel')} name="model" rules={[{ required: true, message: t('required') }]}>
+              <Form.Item label={startupNeedsContextWindow ? t('qoderModel') : t('harnessModel')} name="model" rules={[{ required: true, message: t('required') }]}>
                 <Select options={startupQoderModelOptions} onChange={(model) => {
                   startupForm.setFieldsValue(resolveQoderLaunchOptions(model, startupForm.getFieldsValue()));
                 }} />
@@ -1463,9 +1488,11 @@ export function ExecutorListPage() {
               <Form.Item label={t('reasoning')} name="reasoningEffort" rules={[{ required: true, message: t('required') }]}>
                 <Select options={startupQoderOptions.reasoningEfforts} />
               </Form.Item>
-              <Form.Item label={t('context')} name="contextWindow" rules={[{ required: true, message: t('required') }]}>
-                <Select options={startupQoderOptions.contextWindows} />
-              </Form.Item>
+              {startupNeedsContextWindow && (
+                <Form.Item label={t('context')} name="contextWindow" rules={[{ required: true, message: t('required') }]}>
+                  <Select options={startupQoderOptions.contextWindows} />
+                </Form.Item>
+              )}
             </div>
           )}
         </Form>

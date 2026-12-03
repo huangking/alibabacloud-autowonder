@@ -9,6 +9,8 @@ import com.aliyun.autowonder.executor.dto.ExecutorLaunchCommandVO;
 import com.aliyun.autowonder.executor.dto.ExecutorLaunchConfigVO;
 import com.aliyun.autowonder.executor.dto.ExecutorVO;
 import com.aliyun.autowonder.executor.dto.UpdateExecutorLaunchCommandRequest;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.net.URI;
@@ -43,15 +45,27 @@ public class ExecutorLaunchCommandService {
             "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
                     + "$OutputEncoding = [System.Text.Encoding]::UTF8; ";
 
+    public static final String DEFAULT_HARNESS_COMMAND = "node harness-runtime/bin/autowonder-harness.mjs";
+
     private final PlatformBrandingService brandingService;
     private final ExecutorService executorService;
     private final ExecutorLaunchConfigService launchConfigService;
+    private final String harnessCommand;
 
     public ExecutorLaunchCommandService(PlatformBrandingService brandingService, ExecutorService executorService,
             ExecutorLaunchConfigService launchConfigService) {
+        this(brandingService, executorService, launchConfigService, DEFAULT_HARNESS_COMMAND);
+    }
+
+    @Autowired
+    public ExecutorLaunchCommandService(PlatformBrandingService brandingService, ExecutorService executorService,
+            ExecutorLaunchConfigService launchConfigService,
+            @Value("${autowonder.runtime.harness-command:" + DEFAULT_HARNESS_COMMAND + "}") String harnessCommand) {
         this.brandingService = brandingService;
         this.executorService = executorService;
         this.launchConfigService = launchConfigService;
+        this.harnessCommand = harnessCommand == null || harnessCommand.isBlank()
+                ? DEFAULT_HARNESS_COMMAND : harnessCommand.trim();
     }
 
     /**
@@ -161,23 +175,42 @@ public class ExecutorLaunchCommandService {
         String runtimeVersion = Boolean.TRUE.equals(config.runtimeVersionPinned) && config.runtimeVersion != null
                 ? config.runtimeVersion : brandingService.recommendedRuntimeVersion();
         String wsUrl = buildWsUrl(publicBaseUrl);
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byClientKind(clientKind);
         String provider = ExecutorLaunchOptionsService.resolveProvider(clientKind);
-        boolean qoderFamily = ExecutorLaunchOptionsService.isQoderFamily(provider);
+        boolean supportsModel = spec != null && spec.supportsModel();
+        boolean supportsReasoning = spec != null && spec.supportsReasoningEffort();
+        boolean supportsContextWindow = spec != null && spec.supportsContextWindow();
+        boolean supportsTokenProxy = spec != null && spec.supportsTokenProxy();
+        boolean harnessRuntime = spec != null && spec.launcherKind() == ExecutorProviderSpec.LauncherKind.HARNESS_RUNTIME;
 
-        List<String> argv = new ArrayList<>(List.of(
-                "npx", "-y", RuntimeNpmPackage.spec(runtimeVersion), "connect",
+        List<String> argv = new ArrayList<>();
+        if (harnessRuntime) {
+            for (String tokenPart : harnessCommand.split("\\s+")) {
+                if (!tokenPart.isBlank()) {
+                    argv.add(tokenPart);
+                }
+            }
+            argv.add("connect");
+        } else {
+            argv.addAll(List.of("npx", "-y", RuntimeNpmPackage.spec(runtimeVersion), "connect"));
+        }
+        argv.addAll(List.of(
                 "--ws-url", wsUrl,
                 "--token", token,
                 "--executor-id", String.valueOf(executorId),
                 "--provider", provider,
                 "--memory-mode", memoryMode,
                 "--max-tasks", String.valueOf(maxConcurrentDispatches)));
-        if (qoderFamily && model != null) {
-            argv.addAll(List.of("--model", model,
-                    "--reasoning-effort", reasoningEffort,
-                    "--context-window", contextWindow));
+        if (supportsModel && model != null) {
+            argv.addAll(List.of("--model", model));
         }
-        if (qoderFamily) {
+        if (supportsReasoning && reasoningEffort != null) {
+            argv.addAll(List.of("--reasoning-effort", reasoningEffort));
+        }
+        if (supportsContextWindow && contextWindow != null) {
+            argv.addAll(List.of("--context-window", contextWindow));
+        }
+        if (supportsTokenProxy) {
             argv.add("--token-aware-enable");
         }
         if (config.workspaceRoot != null) argv.addAll(List.of("--workspace-root", config.workspaceRoot));
@@ -204,9 +237,9 @@ public class ExecutorLaunchCommandService {
         vo.setProvider(provider);
         vo.setMemoryMode(memoryMode);
         vo.setMaxConcurrentDispatches(maxConcurrentDispatches);
-        vo.setModel(qoderFamily ? model : null);
-        vo.setReasoningEffort(qoderFamily ? reasoningEffort : null);
-        vo.setContextWindow(qoderFamily ? contextWindow : null);
+        vo.setModel(supportsModel ? model : null);
+        vo.setReasoningEffort(supportsReasoning ? reasoningEffort : null);
+        vo.setContextWindow(supportsContextWindow ? contextWindow : null);
         vo.setWsUrl(wsUrl);
         vo.setRuntimeVersion(runtimeVersion);
         vo.setWorkspaceRoot(config.workspaceRoot);

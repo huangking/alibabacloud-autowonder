@@ -466,27 +466,18 @@ public class ProviderModelCatalogService implements DisposableBean {
     }
 
     public static String providerForClientKind(String clientKind) {
-        if ("QODER_CLI".equals(clientKind)) {
-            return QODER;
-        }
-        if ("QODER_CN_CLI".equals(clientKind)) {
-            return QODER_CN;
-        }
-        return null;
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byClientKind(clientKind);
+        return spec != null && spec.supportsDynamicModelCatalog() ? spec.provider() : null;
     }
 
     private static String clientKindForProvider(String provider) {
-        if (QODER.equals(provider)) {
-            return "QODER_CLI";
-        }
-        if (QODER_CN.equals(provider)) {
-            return "QODER_CN_CLI";
-        }
-        return null;
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.supportsDynamicModelCatalog() ? spec.clientKind() : null;
     }
 
     private static boolean isSupportedProvider(String provider) {
-        return QODER.equals(provider) || QODER_CN.equals(provider);
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.supportsDynamicModelCatalog();
     }
 
     private static String trim(String value) {
@@ -539,7 +530,9 @@ public class ProviderModelCatalogService implements DisposableBean {
 
     private void requireSupportedProvider(String provider) {
         if (!isSupportedProvider(provider)) {
-            throw BizException.keyed(ErrorCode.PARAM_INVALID, "executor.catalog.provider_invalid", null, "仅支持 qoder 或 qodercn provider");
+            String supported = String.join("/", ExecutorProviderSpec.dynamicCatalogProviders());
+            throw BizException.keyed(ErrorCode.PARAM_INVALID, "executor.catalog.provider_invalid",
+                    new Object[]{supported}, "仅支持 " + supported + " provider");
         }
     }
 

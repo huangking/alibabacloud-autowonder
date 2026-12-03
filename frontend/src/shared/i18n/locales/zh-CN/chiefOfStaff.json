@@ -48,6 +48,7 @@
   "provider": "执行器类型",
   "qoder": "Qoder",
   "qoderCn": "Qoder 中国版",
+  "deepseekHarness": "DeepSeek Harness (dsh)",
   "claude": "Claude Code",
   "codex": "Codex",
   "completeSetup": "一键补全配置",

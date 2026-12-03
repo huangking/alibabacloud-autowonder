@@ -1095,8 +1095,8 @@ describe('ExecutorListPage', () => {
     expect(isClientKindMissing('CLAUDE_CODE')).toBe(false);
   });
 
-  it('restricts creatable client kinds to the two Qoder CLIs', () => {
-    expect(CREATABLE_CLIENT_KINDS.map((kind) => kind.value)).toEqual(['QODER_CN_CLI', 'QODER_CLI']);
+  it('exposes Qoder CLIs and DeepSeek Harness as creatable client kinds', () => {
+    expect(CREATABLE_CLIENT_KINDS.map((kind) => kind.value)).toEqual(['QODER_CN_CLI', 'QODER_CLI', 'DEEPSEEK_HARNESS']);
   });
 
   it('offers only Qoder kinds in the create modal while the list keeps rendering legacy kinds', async () => {

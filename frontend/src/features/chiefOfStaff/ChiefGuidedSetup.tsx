@@ -167,7 +167,8 @@ export function ChiefGuidedSetup({
           <Segmented aria-label={t('setup.clientLabel')} value={clientKind} disabled={setup.executorConfigured}
             onChange={value => onClientKindChange(value as string)}
             options={[{ value: 'QODER_CLI', label: t('setup.clientQoder') },
-              { value: 'QODER_CN_CLI', label: t('setup.clientQoderCn') }]} />
+              { value: 'QODER_CN_CLI', label: t('setup.clientQoderCn') },
+              { value: 'DEEPSEEK_HARNESS', label: t('setup.clientDeepSeekHarness') }]} />
         </div>
         <div className="aw-chief-setup-field">
           <span className="aw-guide-secondary">{t('setup.osLabel')}</span>

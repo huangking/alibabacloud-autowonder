@@ -11,12 +11,19 @@ describe('qoder model catalog helpers', () => {
   it.each([
     ['QODER_CLI', 'qoder'],
     ['QODER_CN_CLI', 'qodercn'],
+    ['DEEPSEEK_HARNESS', 'dsh'],
     ['CLAUDE_CODE', undefined],
     [undefined, undefined],
-    // 历史数据的 clientKind 为 null 时同样不算 Qoder 系，不得解析出 provider
+    // 历史数据的 clientKind 为 null 时同样不算受支持目录系，不得解析出 provider
     [null, undefined],
   ])('maps %s to its catalog provider', (clientKind, provider) => {
     expect(qoderProviderForClientKind(clientKind)).toBe(provider);
+  });
+
+  it('returns DeepSeek Harness fallback models when dsh catalog is empty', () => {
+    expect(resolveQoderModelOptions([], 'dsh').map(({ value }) => value)).toEqual([
+      'deepseek-v4-flash', 'deepseek-v4-pro', 'deepseek-chat', 'deepseek-reasoner',
+    ]);
   });
 
   it('uses dynamic catalog IDs and names instead of static models', () => {

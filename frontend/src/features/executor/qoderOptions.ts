@@ -29,16 +29,35 @@ const QODER_MODELS: { value: string; label?: string; key?: 'modelAuto' | 'modelU
   { value: 'mmodel', label: 'MiniMax-M3' },
 ];
 
+const DSH_MODELS: { value: string; key: 'modelDeepSeekV4Flash' | 'modelDeepSeekV4Pro' | 'modelDeepSeekChat' | 'modelDeepSeekReasoner' }[] = [
+  { value: 'deepseek-v4-flash', key: 'modelDeepSeekV4Flash' },
+  { value: 'deepseek-v4-pro', key: 'modelDeepSeekV4Pro' },
+  { value: 'deepseek-chat', key: 'modelDeepSeekChat' },
+  { value: 'deepseek-reasoner', key: 'modelDeepSeekReasoner' },
+];
+
 export function qoderProviderForClientKind(kind?: string | null): ExecutorModelCatalogProvider | undefined {
   if (kind === 'QODER_CLI') return 'qoder';
   if (kind === 'QODER_CN_CLI') return 'qodercn';
+  if (kind === 'DEEPSEEK_HARNESS') return 'dsh';
   return undefined;
 }
 
-export function resolveQoderModelOptions(models?: ExecutorModelCatalogModel[] | null): QoderSelectOption[] {
-  return models?.length
-    ? models.map(({ id, name }) => ({ value: id, label: name }))
-    : QODER_MODELS.map(({ value, label, key }) => ({ value, label: key ? i18n.t(`executor:${key}`) : label! }));
+export function clientKindSupportsContextWindow(kind?: string | null): boolean {
+  return kind === 'QODER_CLI' || kind === 'QODER_CN_CLI';
+}
+
+export function resolveQoderModelOptions(
+  models?: ExecutorModelCatalogModel[] | null,
+  provider?: ExecutorModelCatalogProvider,
+): QoderSelectOption[] {
+  if (models?.length) {
+    return models.map(({ id, name }) => ({ value: id, label: name }));
+  }
+  if (provider === 'dsh') {
+    return DSH_MODELS.map(({ value, key }) => ({ value, label: i18n.t(`executor:${key}`) }));
+  }
+  return QODER_MODELS.map(({ value, label, key }) => ({ value, label: key ? i18n.t(`executor:${key}`) : label! }));
 }
 
 export function chooseQoderModel(options: QoderSelectOption[], saved?: string): string {

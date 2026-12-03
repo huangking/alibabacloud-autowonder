@@ -103,7 +103,7 @@ export interface CreateExecutorRequest {
   contextWindow?: string | null;
 }
 
-export type ExecutorModelCatalogProvider = 'qoder' | 'qodercn';
+export type ExecutorModelCatalogProvider = 'qoder' | 'qodercn' | 'dsh';
 
 export interface ExecutorModelCatalogModel {
   id: string;

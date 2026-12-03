@@ -1,0 +1,16 @@
+{
+  "name": "@autowonder/harness-runtime",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-dependency ACP v1 client runtime bridging DeepSeek Harness (dsh --profile acp) and other ACP-compatible agent CLIs to AutoWonder /ws/executor.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "autowonder-harness": "./bin/autowonder-harness.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  }
+}

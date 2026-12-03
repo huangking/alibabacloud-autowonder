@@ -33,6 +33,7 @@ public final class SystemLabelKeys {
 
     public static final String ENV_PRESET_QODER = "envPreset.qoder";
     public static final String ENV_PRESET_QODER_CN = "envPreset.qodercn";
+    public static final String ENV_PRESET_DEEPSEEK = "envPreset.deepseek";
 
     private static final Set<String> REGISTERED = Set.of(
             STATUS_TEMPLATE_REQ, STATUS_TEMPLATE_TASK, STATUS_TEMPLATE_BUG,
@@ -42,7 +43,7 @@ public final class SystemLabelKeys {
             STATUS_NODE_BUG_OPEN, STATUS_NODE_BUG_FIXING, STATUS_NODE_BUG_VERIFYING,
             STATUS_NODE_BUG_CLOSED,
             STATUS_TRANSITION_FORWARD, STATUS_TRANSITION_CANCEL,
-            ENV_PRESET_QODER, ENV_PRESET_QODER_CN);
+            ENV_PRESET_QODER, ENV_PRESET_QODER_CN, ENV_PRESET_DEEPSEEK);
 
     private SystemLabelKeys() {
     }

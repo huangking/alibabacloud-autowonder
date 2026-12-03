@@ -27,46 +27,31 @@ public class ExecutorLaunchOptionsService {
 
     private static final Logger log = LoggerFactory.getLogger(ExecutorLaunchOptionsService.class);
 
-    public static final String CLIENT_KIND_QODER_CLI = "QODER_CLI";
-    public static final String CLIENT_KIND_QODER_CN_CLI = "QODER_CN_CLI";
-    public static final String PROVIDER_QODER = "qoder";
-    public static final String PROVIDER_QODER_CN = "qodercn";
-    public static final String PROVIDER_CLAUDE = "claude";
-    public static final String PROVIDER_CODEX = "codex";
-    public static final String PROVIDER_CURSOR = "cursor";
+    public static final String CLIENT_KIND_QODER_CLI = ExecutorProviderSpec.CLIENT_KIND_QODER_CLI;
+    public static final String CLIENT_KIND_QODER_CN_CLI = ExecutorProviderSpec.CLIENT_KIND_QODER_CN_CLI;
+    public static final String CLIENT_KIND_DEEPSEEK_HARNESS = ExecutorProviderSpec.CLIENT_KIND_DEEPSEEK_HARNESS;
+    public static final String PROVIDER_QODER = ExecutorProviderSpec.PROVIDER_QODER;
+    public static final String PROVIDER_QODER_CN = ExecutorProviderSpec.PROVIDER_QODER_CN;
+    public static final String PROVIDER_DSH = ExecutorProviderSpec.PROVIDER_DSH;
+    public static final String PROVIDER_CLAUDE = ExecutorProviderSpec.PROVIDER_CLAUDE;
+    public static final String PROVIDER_CODEX = ExecutorProviderSpec.PROVIDER_CODEX;
+    public static final String PROVIDER_CURSOR = ExecutorProviderSpec.PROVIDER_CURSOR;
 
     public static final String MEMORY_MODE_PLATFORM = "platform";
     public static final String MEMORY_MODE_PROVIDER_LOCAL = "provider-local";
     public static final String MEMORY_MODE_NONE = "none";
     public static final String DEFAULT_MEMORY_MODE = MEMORY_MODE_PLATFORM;
 
-    public static final String AUTO_MODEL = "auto";
+    public static final String AUTO_MODEL = ExecutorProviderSpec.QODER_AUTO_MODEL;
     /**
      * The literal the page pre-fills before it validates against the live catalog. Usable model ids are rotated
      * in Redis, so this is only a hint: {@link #chooseModel} demotes it once the catalog stops offering it.
      */
-    public static final String DEFAULT_MODEL = "qmodel_latest";
+    public static final String DEFAULT_MODEL = ExecutorProviderSpec.QODER_DEFAULT_MODEL;
     public static final String DEFAULT_CONTEXT_WINDOW = "260000";
     public static final String DEFAULT_REASONING_EFFORT = "medium";
     public static final String ULTIMATE_MODEL = "ultimate";
     public static final String ULTIMATE_REASONING_EFFORT = "high";
-
-    /** Client kinds an operator may create; the page hides every other kind from the create form. */
-    private static final List<SelectOptionVO> CREATABLE_CLIENT_KINDS = List.of(
-            new SelectOptionVO(CLIENT_KIND_QODER_CLI, "Qoder CLI", "国际版 Qoder CLI 执行器"),
-            new SelectOptionVO(CLIENT_KIND_QODER_CN_CLI, "Qoder CLI CN", "国内版 Qoder CLI 执行器"));
-
-    private static final Map<String, String> PROVIDER_BY_CLIENT_KIND;
-
-    static {
-        Map<String, String> providers = new LinkedHashMap<>();
-        providers.put(CLIENT_KIND_QODER_CN_CLI, PROVIDER_QODER_CN);
-        providers.put(CLIENT_KIND_QODER_CLI, PROVIDER_QODER);
-        providers.put("CLAUDE_CODE", PROVIDER_CLAUDE);
-        providers.put("CODEX_CLI", PROVIDER_CODEX);
-        providers.put("CURSOR_CLI", PROVIDER_CURSOR);
-        PROVIDER_BY_CLIENT_KIND = Map.copyOf(providers);
-    }
 
     private static final List<SelectOptionVO> MEMORY_MODES = List.of(
             new SelectOptionVO(MEMORY_MODE_PLATFORM, "平台记忆（推荐）", "由 AutoWonder 注入平台记忆"),
@@ -86,25 +71,6 @@ public class ExecutorLaunchOptionsService {
             SelectOptionVO.of("low", "Low"),
             SelectOptionVO.of("none", "None"));
 
-    /** Used only while no live provider catalog snapshot exists, exactly like the page's fallback. */
-    private static final List<SelectOptionVO> FALLBACK_MODELS = List.of(
-            SelectOptionVO.of(AUTO_MODEL, "Auto (default)"),
-            SelectOptionVO.of(ULTIMATE_MODEL, "Ultimate"),
-            SelectOptionVO.of("performance", "Performance"),
-            SelectOptionVO.of("efficient", "Efficient"),
-            SelectOptionVO.of("lite", "Lite"),
-            SelectOptionVO.of("qmodel_38max", "Qwen3.8-Max"),
-            SelectOptionVO.of("qfmodel", "Qwen3.8-Flash"),
-            SelectOptionVO.of(DEFAULT_MODEL, "Qwen3.7-Max"),
-            SelectOptionVO.of("qmodel", "Qwen3.7-Plus"),
-            SelectOptionVO.of("kmodel_latest", "Kimi-K3"),
-            SelectOptionVO.of("kmodel", "Kimi-K2.7-Code"),
-            SelectOptionVO.of("gmodel", "GLM-5.3"),
-            SelectOptionVO.of("gfmodel", "GLM-5.3-Flash"),
-            SelectOptionVO.of("dmodel", "DeepSeek-V4-Pro"),
-            SelectOptionVO.of("dfmodel", "DeepSeek-V4-Flash"),
-            SelectOptionVO.of("mmodel", "MiniMax-M3"));
-
     private final ProviderModelCatalogService modelCatalogService;
 
     public ExecutorLaunchOptionsService(ProviderModelCatalogService modelCatalogService) {
@@ -112,14 +78,20 @@ public class ExecutorLaunchOptionsService {
     }
 
     public static List<SelectOptionVO> creatableClientKinds() {
-        return CREATABLE_CLIENT_KINDS.stream().map(option -> new SelectOptionVO(option.getValue(),
-                option.getLabel(), SystemMessages.render(CLIENT_KIND_QODER_CLI.equals(option.getValue())
-                        ? "executor.option.client.qoder_cli.description" : "executor.option.client.qoder_cn_cli.description",
-                null, option.getDescription()))).toList();
+        return ExecutorProviderSpec.creatableSpecs().stream()
+                .map(spec -> new SelectOptionVO(
+                        spec.clientKind(),
+                        spec.displayLabel(),
+                        spec.descriptionKey() == null
+                                ? spec.defaultDescription()
+                                : SystemMessages.render(spec.descriptionKey(), null, spec.defaultDescription())))
+                .toList();
     }
 
     public static List<String> creatableClientKindValues() {
-        return values(CREATABLE_CLIENT_KINDS);
+        return ExecutorProviderSpec.creatableSpecs().stream()
+                .map(ExecutorProviderSpec::clientKind)
+                .toList();
     }
 
     public static List<String> memoryModeValues() {
@@ -135,33 +107,63 @@ public class ExecutorLaunchOptionsService {
     }
 
     public static List<SelectOptionVO> fallbackModels() {
-        return FALLBACK_MODELS.stream().map(option -> SelectOptionVO.of(option.getValue(),
+        return fallbackModelsFor(PROVIDER_QODER);
+    }
+
+    public static List<SelectOptionVO> fallbackModelsFor(String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        if (spec == null || spec.fallbackModels().isEmpty()) {
+            return List.of();
+        }
+        return spec.fallbackModels().stream().map(option -> SelectOptionVO.of(option.getValue(),
                 List.of("auto", "ultimate", "performance", "efficient", "lite").contains(option.getValue())
                         ? SystemMessages.render("executor.option.model." + option.getValue(), null, option.getLabel())
                         : option.getLabel())).toList();
     }
 
     public static String resolveProvider(String clientKind) {
-        String provider = clientKind == null ? null : PROVIDER_BY_CLIENT_KIND.get(clientKind.trim());
-        return provider == null ? PROVIDER_CLAUDE : provider;
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byClientKind(clientKind);
+        return spec == null ? PROVIDER_CLAUDE : spec.provider();
     }
 
     public static boolean isQoderFamily(String provider) {
         return PROVIDER_QODER.equals(provider) || PROVIDER_QODER_CN.equals(provider);
     }
 
+    public static boolean supportsModel(String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.supportsModel();
+    }
+
+    public static boolean supportsReasoningEffort(String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.supportsReasoningEffort();
+    }
+
+    public static boolean supportsContextWindow(String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.supportsContextWindow();
+    }
+
+    public static boolean allowsCustomModelId(String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.allowsCustomModelId();
+    }
+
+    public static boolean supportsDynamicModelCatalog(String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        return spec != null && spec.supportsDynamicModelCatalog();
+    }
+
     /** Returns the canonical client kind, or null when the page would not offer it. */
     public static String canonicalClientKind(String clientKind) {
-        if (clientKind == null) {
-            return null;
-        }
-        String upper = clientKind.trim().toUpperCase(Locale.ROOT);
-        return PROVIDER_BY_CLIENT_KIND.containsKey(upper) ? upper : null;
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byClientKind(clientKind);
+        return spec == null ? null : spec.clientKind();
     }
 
     public static boolean isCreatableClientKind(String clientKind) {
-        String canonical = canonicalClientKind(clientKind);
-        return CLIENT_KIND_QODER_CLI.equals(canonical) || CLIENT_KIND_QODER_CN_CLI.equals(canonical);
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byClientKind(clientKind);
+        return spec != null && spec.creatable();
     }
 
     /**
@@ -170,24 +172,28 @@ public class ExecutorLaunchOptionsService {
      */
     public ExecutorLaunchOptionsVO launchOptions(long tenantId, String clientKind) {
         String canonical = requireCreatableClientKind(clientKind);
-        // requireCreatableClientKind already limits the provider to the Qoder family, so a catalog always applies.
-        String provider = resolveProvider(canonical);
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byClientKind(canonical);
+        String provider = spec.provider();
         ProviderModelCatalogVO catalog = liveCatalog(tenantId, provider);
-        List<SelectOptionVO> models = catalog == null ? fallbackModels() : toOptions(catalog.getModels());
+        List<SelectOptionVO> models = catalog == null ? fallbackModelsFor(provider) : toOptions(catalog.getModels());
         ExecutorLaunchOptionsVO vo = new ExecutorLaunchOptionsVO();
         vo.setClientKind(canonical);
         vo.setProvider(provider);
         vo.setModels(models);
-        vo.setReasoningEfforts(REASONING_EFFORTS.stream().map(option -> SelectOptionVO.of(option.getValue(),
-                SystemMessages.render("executor.option.reasoning." + option.getValue(), null, option.getLabel()))).toList());
-        vo.setContextWindows(CONTEXT_WINDOWS.stream().map(option -> SelectOptionVO.of(option.getValue(), option.getLabel())).toList());
+        vo.setReasoningEfforts(spec.supportsReasoningEffort()
+                ? REASONING_EFFORTS.stream().map(option -> SelectOptionVO.of(option.getValue(),
+                        SystemMessages.render("executor.option.reasoning." + option.getValue(), null, option.getLabel()))).toList()
+                : List.of());
+        vo.setContextWindows(spec.supportsContextWindow()
+                ? CONTEXT_WINDOWS.stream().map(option -> SelectOptionVO.of(option.getValue(), option.getLabel())).toList()
+                : List.of());
         vo.setMemoryModes(MEMORY_MODES.stream().map(option -> new SelectOptionVO(option.getValue(),
                 SystemMessages.render("executor.option.memory." + option.getValue().replace('-', '_') + ".label", null, option.getLabel()),
                 SystemMessages.render("executor.option.memory." + option.getValue().replace('-', '_') + ".description", null, option.getDescription()))).toList());
-        vo.setDefaultModel(chooseModel(models, DEFAULT_MODEL));
-        vo.setDefaultCreateModel(chooseModel(models, AUTO_MODEL));
-        vo.setDefaultReasoningEffort(defaultReasoningEffort(vo.getDefaultModel()));
-        vo.setDefaultContextWindow(DEFAULT_CONTEXT_WINDOW);
+        vo.setDefaultModel(spec.supportsModel() ? chooseModel(models, spec.defaultModel()) : null);
+        vo.setDefaultCreateModel(spec.supportsModel() ? chooseModel(models, spec.defaultCreateModel()) : null);
+        vo.setDefaultReasoningEffort(spec.supportsReasoningEffort() ? defaultReasoningEffort(vo.getDefaultModel()) : null);
+        vo.setDefaultContextWindow(spec.supportsContextWindow() ? DEFAULT_CONTEXT_WINDOW : null);
         vo.setDefaultMemoryMode(DEFAULT_MEMORY_MODE);
         vo.setModelCatalogLastSuccessfulAt(catalog == null ? null : catalog.getLastSuccessfulAt());
         return vo;
@@ -199,7 +205,7 @@ public class ExecutorLaunchOptionsService {
      * the current one.
      */
     public ProviderModelCatalogVO liveCatalog(long tenantId, String provider) {
-        if (!isQoderFamily(provider)) {
+        if (!supportsDynamicModelCatalog(provider)) {
             return null;
         }
         ProviderModelCatalogVO catalog = readCatalogQuietly(tenantId, provider);
@@ -217,12 +223,13 @@ public class ExecutorLaunchOptionsService {
 
     /** The workspace's live provider catalog when one exists, otherwise the fallback list the page also uses. */
     public List<SelectOptionVO> models(long tenantId, String provider) {
-        if (!isQoderFamily(provider)) {
+        if (!supportsModel(provider)) {
             return List.of();
         }
-        ProviderModelCatalogVO catalog = readCatalogQuietly(tenantId, provider);
+        ProviderModelCatalogVO catalog = supportsDynamicModelCatalog(provider)
+                ? readCatalogQuietly(tenantId, provider) : null;
         List<SelectOptionVO> models = catalog == null ? List.of() : toOptions(catalog.getModels());
-        return models.isEmpty() ? fallbackModels() : models;
+        return models.isEmpty() ? fallbackModelsFor(provider) : models;
     }
 
     public String requireCreatableClientKind(String clientKind) {

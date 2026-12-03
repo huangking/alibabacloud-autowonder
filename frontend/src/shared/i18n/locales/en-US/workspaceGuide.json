@@ -42,6 +42,7 @@
     "clientLabel": "Execution client",
     "clientQoder": "Qoder",
     "clientQoderCn": "Qoder CN",
+    "clientDeepSeekHarness": "DeepSeek Harness (dsh)",
     "osLabel": "Executor host OS",
     "posix": "macOS / Linux",
     "windows": "Windows",

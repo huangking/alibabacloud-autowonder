@@ -115,6 +115,8 @@ autowonder:
       max-input-bytes: ${AUTOWONDER_SQUAD_WORKFLOW_MAX_INPUT_BYTES:2097152}
   runtime:
     recommended-version: ${AUTOWONDER_RUNTIME_RECOMMENDED_VERSION:0.3.48}
+    # 通用 ACP 执行器（如 DeepSeek Harness dsh）的启动命令前缀
+    harness-command: ${AUTOWONDER_RUNTIME_HARNESS_COMMAND:node harness-runtime/bin/autowonder-harness.mjs}
     # 全局自动升级开关：开启后服务端发现执行器版本落后就自动下发升级指令。默认开启；
     # 关闭请改这里（或设同名环境变量）后重启服务端，手动与批量升级不受它影响。
     executor-auto-update-enabled: ${AUTOWONDER_RUNTIME_EXECUTOR_AUTO_UPDATE_ENABLED:true}

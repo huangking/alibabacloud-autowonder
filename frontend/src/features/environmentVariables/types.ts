@@ -17,7 +17,7 @@ export interface CreateEnvironmentVariableInput {
   value: string;
   description?: string;
   /** 选中的预置键；服务端有限注册表校验后才记录说明来源。 */
-  presetKey?: 'qoder' | 'qodercn';
+  presetKey?: 'qoder' | 'qodercn' | 'deepseek';
 }
 
 export interface UpdateEnvironmentVariableInput {

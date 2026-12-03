@@ -74,7 +74,8 @@ class ExecutorI18nBoundaryTest {
                 "reasoningEffort 仅支持 max/xhigh/high/medium/low/none", "reasoningEffort only supports max/xhigh/high/medium/low/none.");
         for (ErrorCode code : List.of(ErrorCode.EXECUTOR_CLIENT_KIND_INVALID, ErrorCode.MCP_TOOL_ARGUMENT_INVALID)) {
             boundary(() -> ExecutorLaunchOptionsService.requireCreatableClientKind("CLAUDE_CODE", code), code.getCode(), 200,
-                    "clientKind 仅支持 QODER_CLI/QODER_CN_CLI", "clientKind only supports QODER_CLI/QODER_CN_CLI.");
+                    "clientKind 仅支持 QODER_CLI/QODER_CN_CLI/DEEPSEEK_HARNESS",
+                    "clientKind only supports QODER_CLI/QODER_CN_CLI/DEEPSEEK_HARNESS.");
         }
     }
 
@@ -163,6 +164,7 @@ class ExecutorI18nBoundaryTest {
 
     @Test void catalogRestrictionPreservesParamStatusAndRawCode() {
         var catalog = new ProviderModelCatalogService(mock(RedisManager.class));
-        boundary(() -> catalog.read(TENANT, "claude"), "10001", 400, "仅支持 qoder 或 qodercn provider", "Only qoder or qodercn providers are supported.");
+        boundary(() -> catalog.read(TENANT, "claude"), "10001", 400,
+                "仅支持 qoder/qodercn/dsh provider", "Only qoder/qodercn/dsh providers are supported.");
     }
 }

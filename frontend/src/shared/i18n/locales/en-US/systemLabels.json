@@ -30,6 +30,7 @@
   },
   "envPreset": {
     "qoder": "Qoder API key (PAT) used by executors to authenticate at startup without a browser login on the machine",
-    "qodercn": "Qoder CN API key (PAT) used by executors to authenticate at startup without a browser login on the machine"
+    "qodercn": "Qoder CN API key (PAT) used by executors to authenticate at startup without a browser login on the machine",
+    "deepseek": "DeepSeek API key used by DeepSeek Harness (dsh) executors to call DeepSeek models"
   }
 }

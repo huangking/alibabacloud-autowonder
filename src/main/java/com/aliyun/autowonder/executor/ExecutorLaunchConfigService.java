@@ -56,7 +56,7 @@ public class ExecutorLaunchConfigService {
         LaunchConfig stored = parse(executor.getLaunchConfig());
         int version = versionOf(executor);
         String provider = ExecutorLaunchOptionsService.resolveProvider(executor.getClientKind());
-        return toVo(stored, version, ExecutorLaunchOptionsService.isQoderFamily(provider));
+        return toVo(stored, version, provider);
     }
 
     /**
@@ -85,8 +85,8 @@ public class ExecutorLaunchConfigService {
         if (rows == 0) {
             throw new BizException(ErrorCode.EXECUTOR_LAUNCH_CONFIG_VERSION_CONFLICT);
         }
-        return toVo(stored, expectedVersion + 1, ExecutorLaunchOptionsService.isQoderFamily(
-                ExecutorLaunchOptionsService.resolveProvider(kindToPersist != null ? kindToPersist : executor.getClientKind())));
+        return toVo(stored, expectedVersion + 1,
+                ExecutorLaunchOptionsService.resolveProvider(kindToPersist != null ? kindToPersist : executor.getClientKind()));
     }
 
     public LaunchConfig previewConfig(long id, long tenantId, UpdateExecutorLaunchConfigRequest request) {
@@ -135,8 +135,8 @@ public class ExecutorLaunchConfigService {
                 executor.getClientKind());
         if (executorDao.updateLaunchConfig(id, tenantId, mergePolicy(executor.getLaunchConfig(), stored.modelUpgradePolicy), request.getVersion(), userId) == 0)
             throw new BizException(ErrorCode.EXECUTOR_LAUNCH_CONFIG_VERSION_CONFLICT);
-        return toVo(stored, request.getVersion() + 1, ExecutorLaunchOptionsService.isQoderFamily(
-                ExecutorLaunchOptionsService.resolveProvider(executor.getClientKind())));
+        return toVo(stored, request.getVersion() + 1,
+                ExecutorLaunchOptionsService.resolveProvider(executor.getClientKind()));
     }
 
     private String mergePolicy(String json, ModelUpgradePolicy policy) {
@@ -212,20 +212,35 @@ public class ExecutorLaunchConfigService {
         }
         LaunchConfig stored = parse(executor.getLaunchConfig());
         String provider = ExecutorLaunchOptionsService.resolveProvider(executor.getClientKind());
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
         if (!isNotBlank(stored.memoryMode)) {
             throw incomplete();
         }
-        if (!ExecutorLaunchOptionsService.isQoderFamily(provider)) {
+        boolean supportsModel = spec != null && spec.supportsModel();
+        boolean supportsReasoning = spec != null && spec.supportsReasoningEffort();
+        boolean supportsContextWindow = spec != null && spec.supportsContextWindow();
+        if (!supportsModel) {
             stored.model = null;
             stored.reasoningEffort = null;
             stored.contextWindow = null;
             return stored;
         }
-        if (!isNotBlank(stored.model) || !isNotBlank(stored.reasoningEffort)
-                || !isNotBlank(stored.contextWindow)) {
+        if (!isNotBlank(stored.model)) {
             throw incomplete();
         }
-        if (!modelIds(tenantId, provider).contains(stored.model)) {
+        if (supportsReasoning && !isNotBlank(stored.reasoningEffort)) {
+            throw incomplete();
+        }
+        if (supportsContextWindow && !isNotBlank(stored.contextWindow)) {
+            throw incomplete();
+        }
+        if (!supportsReasoning) {
+            stored.reasoningEffort = null;
+        }
+        if (!supportsContextWindow) {
+            stored.contextWindow = null;
+        }
+        if (!isAllowedModel(tenantId, spec, stored.model)) {
             throw BizException.keyed(ErrorCode.EXECUTOR_LAUNCH_CONFIG_MODEL_INVALID, "executor.config.saved_model_unavailable",
                     new Object[]{stored.model}, "已保存的模型 " + stored.model + " 已不可用，请重新选择并保存启动配置");
         }
@@ -247,22 +262,35 @@ public class ExecutorLaunchConfigService {
     private LaunchConfig resolve(long tenantId, String clientKind, String memoryMode, String model,
             String reasoningEffort, String contextWindow, boolean requireKnownModel) {
         String provider = ExecutorLaunchOptionsService.resolveProvider(clientKind);
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
         LaunchConfig config = new LaunchConfig();
         config.memoryMode = options.resolveMemoryMode(memoryMode);
-        if (!ExecutorLaunchOptionsService.isQoderFamily(provider)) {
+        if (spec == null || !spec.supportsModel()) {
             return config;
         }
         String requested = model == null ? null : model.trim();
-        if (isNotBlank(requested) && modelIds(tenantId, provider).contains(requested)) {
+        if (isNotBlank(requested) && isAllowedModel(tenantId, spec, requested)) {
             config.model = requested;
         } else if (requireKnownModel || isNotBlank(requested)) {
             throw new BizException(ErrorCode.EXECUTOR_LAUNCH_CONFIG_MODEL_INVALID);
         } else {
-            config.model = ExecutorLaunchOptionsService.chooseModel(options.models(tenantId, provider), requested);
+            config.model = ExecutorLaunchOptionsService.chooseModel(
+                    options.models(tenantId, provider), spec.defaultCreateModel());
         }
-        config.reasoningEffort = options.resolveReasoningEffort(config.model, reasoningEffort);
-        config.contextWindow = options.resolveContextWindow(contextWindow);
+        if (spec.supportsReasoningEffort()) {
+            config.reasoningEffort = options.resolveReasoningEffort(config.model, reasoningEffort);
+        }
+        if (spec.supportsContextWindow()) {
+            config.contextWindow = options.resolveContextWindow(contextWindow);
+        }
         return config;
+    }
+
+    private boolean isAllowedModel(long tenantId, ExecutorProviderSpec spec, String model) {
+        if (modelIds(tenantId, spec.provider()).contains(model)) {
+            return true;
+        }
+        return spec.allowsCustomModelId() && ExecutorProviderSpec.isValidCustomModelId(model);
     }
 
     private static BizException incomplete() {
@@ -303,11 +331,15 @@ public class ExecutorLaunchConfigService {
         }
     }
 
-    private static ExecutorLaunchConfigVO toVo(LaunchConfig config, int version, boolean qoder) {
+    private static ExecutorLaunchConfigVO toVo(LaunchConfig config, int version, String provider) {
+        ExecutorProviderSpec spec = ExecutorProviderSpec.byProvider(provider);
+        boolean supportsModel = spec != null && spec.supportsModel();
+        boolean supportsReasoning = spec != null && spec.supportsReasoningEffort();
+        boolean supportsContextWindow = spec != null && spec.supportsContextWindow();
         ExecutorLaunchConfigVO vo = new ExecutorLaunchConfigVO();
-        vo.setModel(qoder ? config.model : null);
-        vo.setReasoningEffort(qoder ? config.reasoningEffort : null);
-        vo.setContextWindow(qoder ? config.contextWindow : null);
+        vo.setModel(supportsModel ? config.model : null);
+        vo.setReasoningEffort(supportsReasoning ? config.reasoningEffort : null);
+        vo.setContextWindow(supportsContextWindow ? config.contextWindow : null);
         vo.setMemoryMode(config.memoryMode);
         vo.setMaxConcurrentDispatches(config.maxConcurrentDispatches);
         vo.setModelUpgradePolicy(config.modelUpgradePolicy);

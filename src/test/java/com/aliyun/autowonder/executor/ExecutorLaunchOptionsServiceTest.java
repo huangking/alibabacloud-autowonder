@@ -134,7 +134,7 @@ class ExecutorLaunchOptionsServiceTest {
             BizException ex = assertThrows(BizException.class, () -> service.launchOptions(WORKSPACE, clientKind),
                     String.valueOf(clientKind));
             assertEquals("27003", ex.getCode(), String.valueOf(clientKind));
-            assertTrue(ex.getMessage().contains("clientKind 仅支持 QODER_CLI/QODER_CN_CLI"), ex.getMessage());
+            assertTrue(ex.getMessage().contains("clientKind 仅支持 QODER_CLI/QODER_CN_CLI/DEEPSEEK_HARNESS"), ex.getMessage());
         }
         verify(modelCatalogService, never()).read(anyLong(), anyString());
     }
@@ -154,13 +154,33 @@ class ExecutorLaunchOptionsServiceTest {
     }
 
     @Test
-    void creatableClientKindsExposeOnlyTheQoderCliFamily() {
-        assertEquals(List.of("QODER_CLI", "QODER_CN_CLI"), ExecutorLaunchOptionsService.creatableClientKindValues());
-        assertEquals(List.of("Qoder CLI", "Qoder CLI CN"),
+    void creatableClientKindsExposeQoderFamilyAndDeepSeekHarness() {
+        assertEquals(List.of("QODER_CLI", "QODER_CN_CLI", "DEEPSEEK_HARNESS"),
+                ExecutorLaunchOptionsService.creatableClientKindValues());
+        assertEquals(List.of("Qoder CLI", "Qoder CLI CN", "DeepSeek Harness (dsh)"),
                 ExecutorLaunchOptionsService.creatableClientKinds().stream()
                         .map(SelectOptionVO::getLabel).toList());
         assertEquals("国际版 Qoder CLI 执行器",
                 ExecutorLaunchOptionsService.creatableClientKinds().get(0).getDescription());
+        assertEquals("DeepSeek Harness (dsh) ACP 执行器",
+                ExecutorLaunchOptionsService.creatableClientKinds().get(2).getDescription());
+    }
+
+    @Test
+    void launchOptionsSupportDeepSeekHarness() {
+        when(modelCatalogService.read(WORKSPACE, "dsh")).thenReturn(new ProviderModelCatalogVO("dsh", List.of(), null));
+
+        ExecutorLaunchOptionsVO vo = service.launchOptions(WORKSPACE, "deepseek_harness");
+
+        assertEquals("DEEPSEEK_HARNESS", vo.getClientKind());
+        assertEquals("dsh", vo.getProvider());
+        assertEquals("deepseek-v4-flash", vo.getDefaultModel());
+        assertEquals("deepseek-v4-flash", vo.getDefaultCreateModel());
+        assertEquals("medium", vo.getDefaultReasoningEffort());
+        assertNull(vo.getDefaultContextWindow());
+        assertTrue(vo.getContextWindows().isEmpty());
+        assertEquals(List.of("deepseek-v4-flash", "deepseek-v4-pro", "deepseek-chat", "deepseek-reasoner"),
+                values(vo.getModels()));
     }
 
     @Test
@@ -176,6 +196,7 @@ class ExecutorLaunchOptionsServiceTest {
     void resolveProviderMapsEveryKnownClientKind() {
         assertEquals("qoder", ExecutorLaunchOptionsService.resolveProvider("QODER_CLI"));
         assertEquals("qodercn", ExecutorLaunchOptionsService.resolveProvider("QODER_CN_CLI"));
+        assertEquals("dsh", ExecutorLaunchOptionsService.resolveProvider("DEEPSEEK_HARNESS"));
         assertEquals("claude", ExecutorLaunchOptionsService.resolveProvider("CLAUDE_CODE"));
         assertEquals("codex", ExecutorLaunchOptionsService.resolveProvider("CODEX_CLI"));
         assertEquals("cursor", ExecutorLaunchOptionsService.resolveProvider("CURSOR_CLI"));
