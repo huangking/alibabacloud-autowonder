@@ -9,6 +9,7 @@ import {
   AcpClient,
   extractCatalogModelsFromConfigOptions,
   matchAcpModelOptionValue,
+  matchAcpReasoningEffortValue,
   resolveAcpCommand,
 } from '../src/acp-client.mjs';
 import { CatalogHandler } from '../src/catalog-handler.mjs';
@@ -520,4 +521,37 @@ test('DISPATCH_REQUESTS_V1 MCP bridge and DispatchHandler human approval + revis
     server.close();
     await rm(tmp, { recursive: true, force: true });
   }
+});
+
+test('AcpClient uses longer npx init timeout, surfaces stderr on failure, and maps reasoning effort options', async () => {
+  const npxClient = new AcpClient({ command: 'npx', args: ['-y', '@deepseek-ai/dsh@latest', '--profile', 'acp'] });
+  assert.ok(npxClient.initTimeoutMs >= 240_000);
+
+  const dshOptions = [
+    {
+      id: 'reasoning_effort',
+      options: [
+        { value: 'off', name: 'Off' },
+        { value: 'low', name: 'Low' },
+        { value: 'high', name: 'High' },
+        { value: 'max', name: 'Max' },
+      ],
+    },
+  ];
+  assert.equal(matchAcpReasoningEffortValue(dshOptions, 'none'), 'off');
+  assert.equal(matchAcpReasoningEffortValue(dshOptions, 'medium'), 'high');
+  assert.equal(matchAcpReasoningEffortValue(dshOptions, 'xhigh'), 'max');
+  assert.equal(matchAcpReasoningEffortValue(dshOptions, 'low'), 'low');
+
+  const failingClient = new AcpClient({
+    command: process.execPath,
+    args: ['-e', 'console.error("simulated startup failure"); setTimeout(() => {}, 5000);'],
+    initTimeoutMs: 150,
+    log: () => {},
+  });
+  await assert.rejects(
+    () => failingClient.ensureStarted(),
+    (err) => /timed out/.test(err.message) && /simulated startup failure/.test(err.message),
+  );
+  await failingClient.dispose();
 });

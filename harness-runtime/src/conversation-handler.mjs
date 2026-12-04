@@ -4,6 +4,7 @@ import {
   AcpClient,
   interpretSessionUpdate,
   matchAcpModelOptionValue,
+  matchAcpReasoningEffortValue,
 } from './acp-client.mjs';
 import {
   downloadAndVerifyZip,
@@ -238,14 +239,12 @@ export async function applySessionModelConfig(client, sessionId, configOptions, 
     }
   }
   if (reasoningEffort) {
-    const effortOpt = Array.isArray(latestOptions)
-      ? latestOptions.find((opt) => opt?.id === 'reasoning_effort')
-      : null;
-    if (effortOpt) {
+    const matchedEffort = matchAcpReasoningEffortValue(latestOptions, reasoningEffort);
+    if (matchedEffort) {
       try {
-        await client.setConfigOption({ sessionId, configId: 'reasoning_effort', value: reasoningEffort });
+        await client.setConfigOption({ sessionId, configId: 'reasoning_effort', value: matchedEffort });
       } catch (err) {
-        if (debug) log(`[acp] set reasoning_effort=${reasoningEffort} skipped: ${err.message}`);
+        if (debug) log(`[acp] set reasoning_effort=${matchedEffort} skipped: ${err.message}`);
       }
     }
   }

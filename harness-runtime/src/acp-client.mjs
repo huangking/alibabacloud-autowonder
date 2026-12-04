@@ -69,6 +69,36 @@ export function matchAcpModelOptionValue(configOptions, requestedModel) {
   return null;
 }
 
+const EFFORT_FALLBACKS = {
+  none: ['off', 'minimal', 'low'],
+  minimal: ['low', 'off'],
+  low: ['low', 'minimal'],
+  medium: ['medium', 'high', 'low'],
+  high: ['high', 'max'],
+  xhigh: ['xhigh', 'max', 'high'],
+  max: ['max', 'xhigh', 'high'],
+};
+
+/**
+ * Matches an AutoWonder reasoning effort value (`none`, `low`, `medium`, `high`, `xhigh`, `max`)
+ * against the ACP agent's advertised `reasoning_effort` config options (e.g. `dsh` advertises
+ * `off | low | high | max`, while `copilot` advertises `low | medium | high | xhigh | max`).
+ */
+export function matchAcpReasoningEffortValue(configOptions, requestedEffort) {
+  if (!requestedEffort || !Array.isArray(configOptions)) return null;
+  const effortOpt = configOptions.find((opt) => opt?.id === 'reasoning_effort');
+  if (!effortOpt) return null;
+  const options = Array.isArray(effortOpt.options) ? effortOpt.options : [];
+  if (options.length === 0) return requestedEffort;
+
+  const available = new Set(options.map((o) => o?.value).filter((v) => typeof v === 'string'));
+  if (available.has(requestedEffort)) return requestedEffort;
+  for (const candidate of EFFORT_FALLBACKS[requestedEffort] || []) {
+    if (available.has(candidate)) return candidate;
+  }
+  return null;
+}
+
 /**
  * Extracts normalized `{ id, name }` catalog entries from ACP `configOptions`.
  */
@@ -132,25 +162,32 @@ function parseOpaqueModelValue(value) {
   return null;
 }
 
+const DEFAULT_INIT_TIMEOUT_MS = 90_000;
+const NPX_INIT_TIMEOUT_MS = 240_000;
+const MAX_STDERR_LINES = 20;
+
 /**
  * Lightweight ACP v1 JSON-RPC 2.0 client over stdio.
  * Multiplexes concurrent sessions over a single child process and dispatches
  * `session/update` notifications and `session/request_permission` requests.
  */
 export class AcpClient {
-  constructor({ command, args, env = {}, cwd = process.cwd(), debug = false, log = console.error }) {
+  constructor({ command, args, env = {}, cwd = process.cwd(), debug = false, log = console.error, initTimeoutMs } = {}) {
     this.command = command;
     this.args = args;
     this.env = env;
     this.cwd = cwd;
     this.debug = debug;
     this.log = log;
+    this.initTimeoutMs = initTimeoutMs
+      ?? (path.basename(String(command || '')) === 'npx' ? NPX_INIT_TIMEOUT_MS : DEFAULT_INIT_TIMEOUT_MS);
     this.child = null;
     this.nextId = 1;
     this.pending = new Map();
     this.updateListeners = new Map(); // sessionId -> Set<fn>
     this.activeSessions = new Map(); // sessionId -> configOptions[]
     this.agentCapabilities = {};
+    this.recentStderr = [];
     this.permissionHandler = null;
     this.initialized = false;
     this.initPromise = null;
@@ -190,10 +227,20 @@ export class AcpClient {
       this.#handleLine(trimmed);
     });
 
+    this.recentStderr = [];
     child.stderr.on('data', (chunk) => {
+      const text = chunk.toString('utf8').trim();
+      if (!text) return;
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        this.recentStderr.push(trimmed);
+        if (this.recentStderr.length > MAX_STDERR_LINES) {
+          this.recentStderr.shift();
+        }
+      }
       if (this.debug) {
-        const text = chunk.toString('utf8').trim();
-        if (text) this.log(`[acp:stderr] ${text}`);
+        this.log(`[acp:stderr] ${text}`);
       }
     });
 
@@ -201,7 +248,8 @@ export class AcpClient {
       this.initialized = false;
       this.closed = true;
       this.activeSessions.clear();
-      const err = new Error(`ACP process exited (code=${code}, signal=${signal})`);
+      const stderrTail = this.recentStderr.length > 0 ? ` | stderr: ${this.recentStderr.slice(-5).join(' ; ')}` : '';
+      const err = new Error(`ACP process exited (code=${code}, signal=${signal})${stderrTail}`);
       for (const { reject } of this.pending.values()) {
         reject(err);
       }
@@ -217,11 +265,17 @@ export class AcpClient {
       this.pending.clear();
     });
 
-    const initResult = await this.request('initialize', {
-      protocolVersion: ACP_PROTOCOL_VERSION,
-      clientCapabilities: {},
-      clientInfo: { name: 'autowonder-harness', version: '1.0.0' },
-    }, 30_000);
+    let initResult;
+    try {
+      initResult = await this.request('initialize', {
+        protocolVersion: ACP_PROTOCOL_VERSION,
+        clientCapabilities: {},
+        clientInfo: { name: 'autowonder-harness', version: '1.1.0' },
+      }, this.initTimeoutMs);
+    } catch (err) {
+      const stderrTail = this.recentStderr.length > 0 ? ` | stderr: ${this.recentStderr.slice(-5).join(' ; ')}` : '';
+      throw new Error(`${err instanceof Error ? err.message : String(err)}${stderrTail}`);
+    }
     this.agentCapabilities = initResult?.agentCapabilities || {};
     if (this.debug) {
       this.log(`[acp] initialized protocolVersion=${initResult?.protocolVersion}`);
