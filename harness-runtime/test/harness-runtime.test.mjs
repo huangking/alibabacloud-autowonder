@@ -15,7 +15,9 @@ import { CatalogHandler } from '../src/catalog-handler.mjs';
 import { parseConnectArgs } from '../src/cli-args.mjs';
 import { ConversationHandler } from '../src/conversation-handler.mjs';
 import { DispatchHandler } from '../src/dispatch-handler.mjs';
+import { DispatchRequestsBridge } from '../src/dispatch-requests-bridge.mjs';
 import { parseZipEntries, unpackPackageZip } from '../src/package-unpacker.mjs';
+import { PROTOCOL_FEATURES } from '../src/ws-client.mjs';
 
 const FAKE_SERVER = path.resolve(import.meta.dirname, 'fake-acp-server.mjs');
 
@@ -336,6 +338,186 @@ test('GitHub Copilot CLI ACP mode supports catalog discovery, active session reu
 
     await convHandler.dispose();
   } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('PROTOCOL_FEATURES advertises DISPATCH_REQUESTS_V1 and conversation/cleanup capabilities', () => {
+  for (const required of [
+    'AGENT_ENVIRONMENT_VARIABLES_V1',
+    'TASK_MODEL_SELECTION_V1',
+    'QODER_MODEL_CATALOG_V1',
+    'CONVERSATION_TURN_EVENT',
+    'CONVERSATION_TURN_CANCEL',
+    'DISPATCH_REQUESTS_V1',
+    'WORKITEM_WORKSPACE_CLEANUP',
+  ]) {
+    assert.ok(PROTOCOL_FEATURES.includes(required), `missing protocol feature: ${required}`);
+  }
+});
+
+test('DISPATCH_REQUESTS_V1 MCP bridge and DispatchHandler human approval + revision loop', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'aw-harness-req-'));
+  const taskZip = makeZip({
+    'workitem.md': '# Fix checkout bug\nResolve race condition.',
+    'teammates/BA/conclusion.md': 'BA analysis: reproduce via concurrent cart updates.',
+    'sdlc.json': JSON.stringify({
+      sdlcId: '90',
+      currentStepId: '901',
+      steps: [
+        {
+          id: '901',
+          name: 'Implement & Verify Fix',
+          kind: 'WORK',
+          instruction: 'Fix the bug and request approval.',
+          gatePolicy: { humanApprovalRequired: true, askWhenUnclear: true },
+        },
+      ],
+    }),
+  });
+
+  const createdRequests = [];
+  let nextReqId = 100;
+  const pollCounts = new Map();
+
+  const server = http.createServer(async (req, res) => {
+    if (req.url === '/pkg.zip') {
+      res.writeHead(200, { 'Content-Type': 'application/zip' });
+      res.end(taskZip);
+      return;
+    }
+    if (req.headers.authorization !== 'Bearer exec-tok-99') {
+      res.writeHead(401, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ message: 'unauthorized' }));
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/api/daemon/dispatches/777/requests') {
+      let raw = '';
+      for await (const chunk of req) raw += chunk.toString('utf8');
+      const body = JSON.parse(raw);
+      const id = nextReqId++;
+      const record = { id, dispatchId: 777, kind: body.kind, key: body.key, body, status: 'PENDING', answer: null };
+      createdRequests.push(record);
+      pollCounts.set(id, 0);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(record));
+      return;
+    }
+    const getMatch = req.method === 'GET' && req.url?.match(/^\/api\/daemon\/dispatches\/777\/requests\/(\d+)$/);
+    if (getMatch) {
+      const id = Number(getMatch[1]);
+      const record = createdRequests.find((r) => r.id === id);
+      const count = (pollCounts.get(id) || 0) + 1;
+      pollCounts.set(id, count);
+      if (count >= 2 && record.status === 'PENDING') {
+        record.status = 'RESOLVED';
+        if (record.kind === 'INPUT') {
+          record.answer = { action: 'accept', content: { region: 'cn-hangzhou' } };
+        } else {
+          // Reject first approval request to test revision loop, approve second
+          const approvalIdx = createdRequests.filter((r) => r.kind === 'APPROVAL').indexOf(record);
+          record.answer = approvalIdx === 0
+            ? { action: 'reject', content: { note: 'Please include rollback steps.' } }
+            : { action: 'approve', content: {} };
+        }
+      }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(record));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Directly test MCP JSON-RPC protocol on DispatchRequestsBridge
+    const bridge = new DispatchRequestsBridge({
+      httpBaseUrl: baseUrl,
+      dispatchId: 777,
+      attempt: 1,
+      defaultStepId: '901',
+      executorToken: 'exec-tok-99',
+      pollIntervalMs: 20,
+      log: () => {},
+    });
+    const mcpCfg = await bridge.start();
+    const mcpCall = async (method, params) => {
+      const r = await fetch(mcpCfg.url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: mcpCfg.headers[0].value },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      });
+      return r.json();
+    };
+    const initRes = await mcpCall('initialize', {});
+    assert.ok(initRes.result?.capabilities?.tools);
+    const toolsRes = await mcpCall('tools/list', {});
+    assert.deepEqual(
+      toolsRes.result.tools.map((t) => t.name),
+      ['autowonder_request_human_input', 'autowonder_request_human_approval'],
+    );
+    const inputCallRes = await mcpCall('tools/call', {
+      name: 'autowonder_request_human_input',
+      arguments: {
+        message: 'Which deployment region?',
+        schema: { type: 'object', properties: { region: { type: 'string' } }, required: ['region'] },
+      },
+    });
+    const parsedInput = JSON.parse(inputCallRes.result.content[0].text);
+    assert.equal(parsedInput.status, 'RESOLVED');
+    assert.equal(parsedInput.answer.content.region, 'cn-hangzhou');
+    await bridge.close();
+
+    // 2. Test DispatchHandler automatic humanApprovalRequired gate + reject-revision-approve loop
+    const sentFrames = [];
+    const dispatchHandler = new DispatchHandler({
+      config: {
+        wsUrl: `ws://127.0.0.1:${port}/ws/executor`,
+        token: 'exec-tok-99',
+        executorId: 8,
+        provider: 'copilot',
+        maxTasks: 2,
+        memoryMode: 'platform',
+        model: 'claude-sonnet-4.5',
+        reasoningEffort: 'medium',
+        workspaceRoot: tmp,
+        debug: false,
+      },
+      httpBaseUrl: baseUrl,
+      acpCommand: { command: process.execPath, args: [FAKE_SERVER, '--mode', 'copilot'] },
+      sendFrame: (frame) => sentFrames.push(frame),
+      requestPollIntervalMs: 20,
+      log: () => {},
+    });
+
+    await dispatchHandler.handleDispatch({
+      type: 'TASK_DISPATCH',
+      dispatchId: 777,
+      attempt: 1,
+      sdlcStepId: 901,
+      downloadUrl: `${baseUrl}/pkg.zip`,
+      dispatchMcpToken: 'dispatch-mcp-tok',
+      environmentVariables: { COPILOT_GITHUB_TOKEN: 'dummy-copilot-token' },
+    });
+
+    const approvals = createdRequests.filter((r) => r.kind === 'APPROVAL');
+    assert.equal(approvals.length, 2, 'expected initial approval + post-revision approval');
+    assert.match(approvals[0].body.context.fingerprint, /^[0-9a-f]{64}$/);
+    assert.match(approvals[1].body.context.fingerprint, /^[0-9a-f]{64}$/);
+    assert.notEqual(approvals[0].key, approvals[1].key);
+
+    const taskResult = sentFrames.find((f) => f.type === 'TASK_RESULT' && f.dispatchId === 777);
+    assert.equal(taskResult.success, true);
+    assert.match(taskResult.resultSummary, /Please include rollback steps/);
+    assert.ok(sentFrames.some((f) => f.type === 'TASK_PROGRESS' && f.eventType === 'human_approval_requested'));
+    assert.ok(sentFrames.some((f) => f.type === 'TASK_PROGRESS' && f.eventType === 'human_approval_rejected'));
+    assert.ok(sentFrames.some((f) => f.type === 'TASK_PROGRESS' && f.eventType === 'human_approval_resolved'));
+    await dispatchHandler.dispose();
+  } finally {
+    server.close();
     await rm(tmp, { recursive: true, force: true });
   }
 });

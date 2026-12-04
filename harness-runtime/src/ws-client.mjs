@@ -1,15 +1,21 @@
+import { rm } from 'node:fs/promises';
 import os from 'node:os';
+import path from 'node:path';
 import { resolveAcpCommand } from './acp-client.mjs';
 import { CatalogHandler } from './catalog-handler.mjs';
 import { deriveHttpBaseUrl } from './cli-args.mjs';
 import { ConversationHandler } from './conversation-handler.mjs';
 import { DispatchHandler } from './dispatch-handler.mjs';
 
-const RUNTIME_VERSION = '1.0.0';
-const PROTOCOL_FEATURES = [
+export const RUNTIME_VERSION = '1.1.0';
+export const PROTOCOL_FEATURES = [
   'AGENT_ENVIRONMENT_VARIABLES_V1',
   'TASK_MODEL_SELECTION_V1',
   'QODER_MODEL_CATALOG_V1',
+  'CONVERSATION_TURN_EVENT',
+  'CONVERSATION_TURN_CANCEL',
+  'DISPATCH_REQUESTS_V1',
+  'WORKITEM_WORKSPACE_CLEANUP',
 ];
 
 export class AutoWonderHarnessClient {
@@ -126,6 +132,12 @@ export class AutoWonderHarnessClient {
       case 'TASK_DISPATCH':
         void this.dispatchHandler.handleDispatch(frame);
         break;
+      case 'TASK_PAUSE':
+        this.dispatchHandler.handlePause(frame);
+        break;
+      case 'WORKITEM_WORKSPACE_CLEANUP':
+        void this.#handleWorkspaceCleanup(frame);
+        break;
       case 'QODER_MODEL_CATALOG_REQUEST':
         void this.catalogHandler.handleCatalogRequest(frame);
         break;
@@ -134,6 +146,18 @@ export class AutoWonderHarnessClient {
           this.log(`[autowonder-harness] Ignoring unhandled frame type=${frame.type}`);
         }
     }
+  }
+
+  async #handleWorkspaceCleanup(frame) {
+    const workitemId = Number(frame.workitemId);
+    if (!Number.isSafeInteger(workitemId) || workitemId <= 0) return;
+    const targetDir = path.join(this.config.workspaceRoot, 'workitems', String(workitemId));
+    try {
+      await rm(targetDir, { recursive: true, force: true });
+      if (this.config.debug) {
+        this.log(`[autowonder-harness] Cleaned workitem workspace: ${targetDir}`);
+      }
+    } catch { /* best-effort cleanup */ }
   }
 
   async stop() {
